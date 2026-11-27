@@ -1,46 +1,22 @@
 @Query(value = """
-    SELECT CASE
-        WHEN COUNT(DISTINCT CASE
-            WHEN (STAGE_NUM = 1 AND STATUS = 'SUBMITTED')
-              OR (STAGE_NUM = 2 AND STATUS = 'INTERESTED')
-              OR (STAGE_NUM BETWEEN 3 AND 13 AND STATUS = 'APPROVED')
-            THEN STAGE_NUM
-        END) = 13
-        AND COUNT(CASE
-            WHEN STAGE_NUM BETWEEN 1 AND 13
-             AND NOT (
-                    (STAGE_NUM = 1 AND STATUS = 'SUBMITTED')
-                 OR (STAGE_NUM = 2 AND STATUS = 'INTERESTED')
-                 OR (STAGE_NUM BETWEEN 3 AND 13 AND STATUS = 'APPROVED')
-             )
-            THEN 1
-        END) = 0
-        THEN 1
-        ELSE 0
-    END
-    FROM MIF_JOURNEY
-    WHERE MERCHANT_MF_ID = :mifId
+    SELECT S.STAGE_NAME
+    FROM MERCHANT_ONBOARDING_STAGES_MASTER S
+    WHERE S.JOURNEY_TYPE = 'ONBOARDING'
+      AND S.STAGE_NUM BETWEEN 1 AND 13
+      AND NOT EXISTS (
+          SELECT 1
+          FROM MIF_JOURNEY M
+          WHERE M.MERCHANT_MIF_ID = :mifId
+            AND M.STAGE_NUM = S.STAGE_NUM
+            AND (
+                (S.STAGE_NUM = 1 AND M.STATUS = 'SUBMITTED')
+                OR
+                (S.STAGE_NUM = 2 AND M.STATUS = 'INTERESTED')
+                OR
+                (S.STAGE_NUM BETWEEN 3 AND 13
+                    AND M.STATUS = 'APPROVED')
+            )
+      )
+    ORDER BY S.STAGE_NUM
     """, nativeQuery = true)
-Boolean checkJourneyStages(@Param("mifId") String mifId);
-
-
-
-
-
-
-@Query(value = """
-    SELECT CASE
-        WHEN COUNT(DISTINCT CASE
-            WHEN (STAGE_NUM = 1 AND STATUS = 'SUBMITTED')
-              OR (STAGE_NUM = 2 AND STATUS = 'INTERESTED')
-              OR (STAGE_NUM BETWEEN 3 AND 13 AND STATUS = 'APPROVED')
-            THEN STAGE_NUM
-        END) = 13
-        THEN 1
-        ELSE 0
-    END
-    FROM MIF_JOURNEY
-    WHERE MERCHANT_MF_ID = :mifId
-    """, nativeQuery = true)
-Boolean checkJourneyStages(@Param("mifId") String mifId);
-
+List<String> findIncompleteStageNames(@Param("mifId") String mifId);
