@@ -1,16 +1,33 @@
-@Mapping(target = "version", ignore = true)
-@Mapping(target = "recordStatus", constant = "1")
-@Mapping(target = "aggregatorCode", constant = "SBI_EPAY")
-@Mapping(target = "mid", source = "mid")
-MerchantRfc mapRfcDtoToEntity(
-        MerchantRfcRequestDto merchantRfcDto,
-        String mid);
+public void activateMerchant(String mId) {
 
-default List<MerchantRfc> mapRfcDtoListToEntityList(
-        List<MerchantRfcRequestDto> merchantRfcDto,
-        String mid) {
+    logger.info("Stage wise merchant journey DTO");
 
-    return merchantRfcDto.stream()
-            .map(dto -> mapRfcDtoToEntity(dto, mid))
-            .toList();
+    String mifId = onboardingStageDao.getMifId(mId);
+
+    boolean areAllStagesCompleted = Arrays.stream(OnboardingStage.values())
+            .allMatch(stage -> {
+
+                MIFJourneyDto journeyDto =
+                        onboardingStageDao.getJourneyStage(mifId, stage.getStageNum());
+
+                return journeyDto != null
+                        && onboardingStageDao.isAllStepCompleted(mifId, journeyDto.getId());
+            });
+
+    boolean isFullyConfigured =
+            merchantCurrencyCombinationMappingRepository.isFullyConfigured(mId);
+
+    if (areAllStagesCompleted && isFullyConfigured) {
+
+        MerchantInfo merchantInfo = merchantInfoRepository.findByMid(mId);
+
+        if (merchantInfo != null) {
+            merchantInfo.setIsActive("Y");
+            merchantInfo.setActivateAt(new Date());
+
+            merchantInfoRepository.save(merchantInfo);
+
+            logger.info("Merchant activated successfully for MID: {}", mId);
+        }
+    }
 }
