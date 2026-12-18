@@ -1,51 +1,94 @@
 @Query(value = """
-    SELECT DISTINCT
-        c.orderCurrencyCode AS orderCurrencyCode,
-        r.id AS id,
-        m.merchantId AS merchantId,
-        r.aggregatorCode AS aggregatorCode,
-        r.isActive AS isActive,
-        r.thresholdAmountAction AS thresholdAmountAction,
-        r.thresholdAmount AS thresholdAmount,
-        r.dormancyAction AS dormancyAction,
-        r.dormancyDays AS dormancyDays,
-        r.dayCardTxnCountAction AS dayCardTxnCountAction,
-        r.dayCardTxnCount AS dayCardTxnCount,
-        r.dayCardTxnAmountAction AS dayCardTxnAmountAction,
-        r.dayCardTxnAmount AS dayCardTxnAmount,
-        r.authStatus AS authStatus,
-        r.makerComment AS makerComment,
-        r.checkerComment AS checkerComment,
-        r.version AS version,
-        CASE WHEN r.id IS NOT NULL THEN true ELSE false END AS isMapped,
-        r.recordStatus AS recordStatus
+    WITH MAPPED_COMBINATIONS AS
+    (
+        SELECT DISTINCT
+            a.merchant_id AS merchantId,
+            c.order_currency_code AS orderCurrencyCode,
+            a.paymode_code AS paymodeCode
+        FROM merchant_paymode_mapping a
+        JOIN merchant_currency_combination_mapping b
+            ON a.merchant_id = b.merchant_id
+        JOIN currency_combination_master c
+            ON b.currency_comb_code = c.currency_comb_code
+        WHERE a.merchant_id = :merchantId
+            AND a.record_status = true
+            AND a.auth_status = 'A'
+            AND b.record_status = true
+            AND b.auth_status = 'A'
 
-    FROM MerchantCurrencyCombinationMapping m
+        UNION
 
-    JOIN CurrencyCombinationMaster c
-        ON c.currencyCombCode = m.currencyCombCode
+        SELECT DISTINCT
+            b.merchant_id AS merchantId,
+            c.order_currency_code AS orderCurrencyCode,
+            'CUMULATIVE' AS paymodeCode
+        FROM merchant_currency_combination_mapping b
+        JOIN currency_combination_master c
+            ON b.currency_comb_code = c.currency_comb_code
+        WHERE b.merchant_id = :merchantId
+            AND b.record_status = true
+            AND b.auth_status = 'A'
+    )
+    SELECT
+        mc.merchantId AS merchantId,
+        mc.orderCurrencyCode AS orderCurrencyCode,
+        mc.paymodeCode AS paymodeCode,
 
-    LEFT JOIN MerchantRfc r
-        ON r.merchantId = m.merchantId
-        AND r.orderCurrencyCode = c.orderCurrencyCode
-        AND r.recordStatus = true
+        v.id AS id,
+        v.aggregator_code AS aggregatorCode,
+        v.is_active AS isActive,
+        v.auth_status AS authStatus,
+        v.maker_comment AS makerComment,
+        v.checker_comment AS checkerComment,
+        v.version AS version,
+        v.record_status AS recordStatus
 
-    WHERE m.merchantId = :merchantId
-        AND m.recordStatus = true
-        AND m.authStatus = 'A'
+    FROM MAPPED_COMBINATIONS mc
+
+    LEFT JOIN merchant_vvl_rule v
+        ON v.merchant_id = mc.merchantId
+        AND v.order_currency_code = mc.orderCurrencyCode
+        AND v.paymode_code = mc.paymodeCode
+        AND v.record_status = true
+
+    ORDER BY mc.orderCurrencyCode, mc.paymodeCode
     """,
-
     countQuery = """
-    SELECT COUNT(DISTINCT c.orderCurrencyCode)
-    FROM MerchantCurrencyCombinationMapping m
-    JOIN CurrencyCombinationMaster c
-        ON c.currencyCombCode = m.currencyCombCode
-    WHERE m.merchantId = :merchantId
-        AND m.recordStatus = true
-        AND m.authStatus = 'A'
-    """
-)
-Page<MerchantRfcProjection> findMerchantRfcDetails(
+    WITH MAPPED_COMBINATIONS AS
+    (
+        SELECT DISTINCT
+            a.merchant_id,
+            c.order_currency_code,
+            a.paymode_code
+        FROM merchant_paymode_mapping a
+        JOIN merchant_currency_combination_mapping b
+            ON a.merchant_id = b.merchant_id
+        JOIN currency_combination_master c
+            ON b.currency_comb_code = c.currency_comb_code
+        WHERE a.merchant_id = :merchantId
+            AND a.record_status = true
+            AND a.auth_status = 'A'
+            AND b.record_status = true
+            AND b.auth_status = 'A'
+
+        UNION
+
+        SELECT DISTINCT
+            b.merchant_id,
+            c.order_currency_code,
+            'CUMULATIVE'
+        FROM merchant_currency_combination_mapping b
+        JOIN currency_combination_master c
+            ON b.currency_comb_code = c.currency_comb_code
+        WHERE b.merchant_id = :merchantId
+            AND b.record_status = true
+            AND b.auth_status = 'A'
+    )
+    SELECT COUNT(*)
+    FROM MAPPED_COMBINATIONS
+    """,
+    nativeQuery = true)
+Page<MerchantVvlProjection> findMerchantVvlDetails(
     @Param("merchantId") String merchantId,
     Pageable pageable
 );
